@@ -113,12 +113,12 @@ flowchart LR
 | **Quality Gate** | `waitForQualityGate abortPipeline: true` (webhook) | **Quality Gate ≠ Passed** |
 | **Build Docker** | 3 images, chacune taguée `<version>-<sha>` et `sha-<sha>`, labels OCI (version, révision) | build KO |
 | **Scan Trivy** | vulnérabilités CRITICAL corrigeables (désactivable : paramètre `SKIP_TRIVY`) | CVE critique |
-| **Publication Docker Hub** | `docker login --password-stdin` puis `push` (branches `dev` / `main`) | authentification / push |
-| **Déploiement Kubernetes** | `scripts/deploy.sh <tag>` : manifests Kustomize, images versionnées, attente des rollouts, **rollback automatique** si échec | rollout KO |
+| **Publication Docker Hub** | `docker login --password-stdin` puis `docker buildx build --push` **multi-architecture** `linux/amd64,linux/arm64` (QEMU, builder `mobility-multiarch`) ; scan Trivy de la variante arm64 déployée sur le Raspberry Pi (branches `dev` / `main`) | authentification / push / CVE critique arm64 |
+| **Déploiement Kubernetes** | `scripts/deploy.sh <tag> <K8S_OVERLAY>` (paramètre, `rpi` par défaut) : manifests Kustomize, images versionnées, attente des rollouts, **rollback automatique** si échec | rollout KO |
 | **Vérification** | `scripts/verify-deployment.sh` : pods, services, endpoints, PVC, 3 nœuds Cassandra UN, smoke test | une vérification KO |
 
 Déclencheurs : job **multibranche** (webhook GitHub + scan toutes les 5 min) et `pollSCM` de secours.
-Options : horodatage des logs, timeout 45 min, pas de builds concurrents, conservation des 20 derniers builds.
+Options : horodatage des logs, timeout 60 min (build arm64 émulé), pas de builds concurrents, conservation des 20 derniers builds.
 
 ### Images Docker
 
@@ -128,7 +128,8 @@ Options : horodatage des logs, timeout 45 min, pas de builds concurrents, conser
 | `<compte>/mobility-etl` | `data_pipeline/Dockerfile` | python:3.12-slim (multi-stage) | 10001 (non-root) |
 | `<compte>/mobility-frontend` | `frontend/Dockerfile` | node:22-alpine → nginx-unprivileged | 101 (non-root) |
 
-Tags publiés : `1.0.<build>-<sha8>` (version traçable) et `sha-<sha8>` (commit). Aucune image `latest`
+Tags publiés : `1.0.<build>-<sha8>` (version traçable) et `sha-<sha8>` (commit), chacun sous forme d'index
+multi-architecture (amd64 + arm64) : le Raspberry Pi tire automatiquement la variante arm64. Aucune image `latest`
 n'est déployée : Kubernetes référence toujours un tag immuable. Chaque image porte les labels
 `org.opencontainers.image.version` et `org.opencontainers.image.revision`.
 

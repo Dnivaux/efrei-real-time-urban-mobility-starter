@@ -45,6 +45,8 @@ env:
   # Même sonar-scanner que l'image Jenkins (infra/ci/jenkins/Dockerfile)
   SONAR_SCANNER_VERSION: 6.2.1.4610
   TRIVY_IMAGE: aquasec/trivy:0.58.0
+  # Architectures publiées sur Docker Hub (arm64 : Raspberry Pi 5)
+  IMAGE_PLATFORMS: linux/amd64,linux/arm64
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -259,7 +261,20 @@ jobs:
             "$TRIVY_IMAGE" image --quiet --no-progress \
             --severity CRITICAL --ignore-unfixed --exit-code 1 \
             "${DOCKERHUB_NAMESPACE}/${{ matrix.image }}:${IMAGE_TAG}"
-      - name: Publication Docker Hub
+      # Images multi-architecture amd64 + arm64 (Raspberry Pi 5) : émulation QEMU et builder
+      # BuildKit dédié, sans le rendre actif pour ne pas changer le « docker build » ci-dessus.
+      - name: QEMU (émulation arm64)
+        if: env.PUBLISH == 'true'
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - name: Builder multi-architecture
+        if: env.PUBLISH == 'true'
+        uses: docker/setup-buildx-action@v3
+        with:
+          name: multiarch
+          use: false
+      - name: Publication Docker Hub (amd64 + arm64)
         if: env.PUBLISH == 'true'
         env:
           DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
@@ -270,9 +285,25 @@ jobs:
           [[ -n "$DOCKERHUB_USERNAME" && -n "$DOCKERHUB_TOKEN" ]] \
             || { echo "::error::Définir les secrets DOCKERHUB_USERNAME et DOCKERHUB_TOKEN"; exit 1; }
           echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-          docker push "${DOCKERHUB_NAMESPACE}/${{ matrix.image }}:${IMAGE_TAG}"
-          docker push "${DOCKERHUB_NAMESPACE}/${{ matrix.image }}:sha-${GIT_SHORT}"
+          docker buildx build --builder multiarch \
+            --platform "${IMAGE_PLATFORMS}" --pull --push \
+            --build-arg APP_VERSION="${IMAGE_TAG}" \
+            --build-arg GIT_COMMIT="${GITHUB_SHA}" \
+            -f "${{ matrix.dockerfile }}" \
+            -t "${DOCKERHUB_NAMESPACE}/${{ matrix.image }}:${IMAGE_TAG}" \
+            -t "${DOCKERHUB_NAMESPACE}/${{ matrix.image }}:sha-${GIT_SHORT}" .
           echo "- \`${DOCKERHUB_NAMESPACE}/${{ matrix.image }}:${IMAGE_TAG}\` → https://hub.docker.com/r/${DOCKERHUB_NAMESPACE}/${{ matrix.image }}/tags" >> "$GITHUB_STEP_SUMMARY"
+      - name: Scan Trivy de la variante arm64 (déployée sur le Raspberry Pi)
+        if: env.PUBLISH == 'true' && !inputs.skip_trivy
+        env:
+          TRIVY_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          TRIVY_PASSWORD: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          docker run --rm -e TRIVY_USERNAME -e TRIVY_PASSWORD \
+            -v "${HOME}/.cache/trivy:/root/.cache/trivy" \
+            "$TRIVY_IMAGE" image --platform linux/arm64 --quiet --no-progress \
+            --severity CRITICAL --ignore-unfixed --exit-code 1 \
+            "${DOCKERHUB_NAMESPACE}/${{ matrix.image }}:${IMAGE_TAG}"
       - name: Déconnexion Docker Hub
         if: always() && env.PUBLISH == 'true'
         run: docker logout || true
@@ -306,7 +337,8 @@ jobs:
             echo "KUBECONFIG=${RUNNER_TEMP}/kubeconfig" >> "$GITHUB_ENV"
           fi
       - name: Déploiement (rollback automatique si un rollout échoue)
-        run: scripts/deploy.sh "${IMAGE_TAG}"
+        # Overlay rpi (Raspberry Pi 5, 8 Go) par défaut ; variable K8S_OVERLAY=prod pour le serveur 16 Go
+        run: scripts/deploy.sh "${IMAGE_TAG}" "${{ vars.K8S_OVERLAY || 'rpi' }}"
       - name: Vérification (pods, Cassandra, smoke test)
         run: scripts/verify-deployment.sh
       - name: Nettoyage du kubeconfig

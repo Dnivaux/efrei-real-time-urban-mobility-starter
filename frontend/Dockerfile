@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1.7
 # Image du dashboard React — build Node puis service statique par nginx non-root.
-FROM node:22-alpine AS build
+# Étape exécutée sur l'architecture de la machine de build (pas d'émulation QEMU) :
+# elle ne produit que des fichiers statiques, identiques pour amd64 et arm64.
+FROM --platform=$BUILDPLATFORM node:22-alpine AS build
 WORKDIR /app
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund

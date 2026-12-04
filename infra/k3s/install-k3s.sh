@@ -3,6 +3,7 @@
 # Prépare le serveur PC (Ubuntu/Debian) : K3s mono-nœud + kubeconfig pour Jenkins.
 # À exécuter SUR le serveur, avec sudo :  sudo bash infra/k3s/install-k3s.sh
 # Pré-requis conseillés : 4 vCPU, 16 Go de RAM (3 nœuds Cassandra à 2-2,5 Go), 40 Go de disque.
+# Raspberry Pi 5 (8 Go) : passer par infra/k3s/prepare-rpi.sh, puis déployer l'overlay rpi.
 # =============================================================================
 set -euo pipefail
 

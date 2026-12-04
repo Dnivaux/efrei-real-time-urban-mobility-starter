@@ -13,6 +13,51 @@ Serveur personnel Linux (Ubuntu/Debian) exposé sur Internet, K3s mono-nœud.
 > Le cluster de test du projet a été validé sur un K3s v1.31 conteneurisé (6 Go de RAM, overlay `local`) :
 > déploiement initial, mises à jour, rollback automatique et manuel, scénarios Cassandra.
 
+### Variante : Raspberry Pi 5 (8 Go), overlay `rpi`
+
+Le cahier des charges (§5.7) autorise « une distribution légère telle que K3s sur un serveur personnel ».
+Le Pi est une machine distincte du poste de développement, pilotée par SSH et déployée par le pipeline.
+Pour valider l'exigence, il doit aussi être **joignable par le formateur** (voir *Exposition publique*).
+
+| Élément | Choix |
+|---|---|
+| Système | Raspberry Pi OS Lite 64 bits (ou Ubuntu Server arm64), **démarré sur SSD** (NVMe ou USB 3) |
+| K3s | mono-nœud, mêmes manifests que la prod via `k8s/overlays/rpi` |
+| Images | publiées en **multi-architecture** `linux/amd64` + `linux/arm64` (buildx + QEMU, dans Jenkins et GitHub Actions) ; la variante arm64 est scannée par Trivy avant le déploiement |
+| Jenkins / SonarQube | restent sur le PC (`infra/ci`) : ils ne tiennent pas dans 8 Go en plus de l'application |
+
+Budget mémoire de l'overlay `rpi` (requests ≈ 4,2 Gi, limits ≈ 7,9 Gi, sur ~7,6 Gi disponibles) :
+
+| Composant | Ajustement par rapport à `prod` |
+|---|---|
+| Cassandra ×3 | heap 512 Mo (au lieu de 1 Go), 1 Gi demandé / 1,5 Gi max par pod, PVC 4 Gi. **Toujours 3 pods distincts, RF=3** |
+| API, dashboard | 1 réplique (au lieu de 2) ; PDB de l'API retiré (il bloquerait le drain avec 1 seule réplique) |
+| Prometheus | rétention 3 jours, 512 Mi max |
+
+Préparation (une fois, sur le Pi) :
+
+```bash
+git clone https://github.com/<votre-compte>/efrei-real-time-urban-mobility-starter.git urban-mobility
+cd urban-mobility
+sudo PUBLIC_IP=<ip-du-pi-sur-le-lan-ou-tailscale> bash infra/k3s/prepare-rpi.sh
+# → active le cgroup « memory », passe au noyau à pages de 4 Ko, vérifie le SSD ;
+#   demande un reboot si nécessaire, puis (relancé) exécute install-k3s.sh
+```
+
+Déploiement : les pipelines utilisent l'overlay `rpi` par défaut (paramètre Jenkins `K8S_OVERLAY`,
+variable GitHub `K8S_OVERLAY`). À la main : `scripts/deploy.sh <tag> rpi`.
+Le runner GitHub auto-hébergé (label `k3s`) peut être installé directement sur le Pi (runner Linux ARM64).
+
+**Exposition publique** (le Pi est derrière la box) — une des options suivantes :
+
+| Option | URL obtenue | Remarques |
+|---|---|---|
+| Tailscale Funnel | `https://<pi>.<tailnet>.ts.net` | gratuit, HTTPS, aucun port ouvert ; Tailscale donne aussi à Jenkins un accès privé à l'API K8s (6443) |
+| Cloudflare Tunnel | `https://mobility.<votre-domaine>` | gratuit, HTTPS, nécessite un domaine géré par Cloudflare |
+| Redirection de port + DNS dynamique | `http://<nom>.duckdns.org` | ouvrir uniquement 80/443 sur la box ; **jamais 6443** |
+
+Dans tous les cas, l'API Kubernetes (6443) et Prometheus restent privés (LAN ou Tailscale).
+
 ## Manifests
 
 ```text
@@ -31,6 +76,7 @@ k8s/
 │                             node-exporter, postgres-exporter (configs = dossier monitoring/)
 ├── overlays/
 │   ├── prod/                 base + monitoring
+│   ├── rpi/                  idem, dimensionné pour un Raspberry Pi 5 (8 Go, arm64)
 │   └── local/                idem, ressources réduites (poste de dev / k3d)
 └── secret.example.yaml       modèle de Secret (jamais rempli dans Git)
 ```

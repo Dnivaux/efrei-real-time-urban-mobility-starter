@@ -1,0 +1,63 @@
+# Raspberry Pi 5 — 8 Go de RAM, K3s mono-nœud (arm64), application + supervision.
+# Mêmes manifests que la prod : seules les ressources sont ajustées pour tenir dans 8 Go.
+#   DOCKERHUB_NAMESPACE=moncompte scripts/deploy.sh <tag> rpi
+#
+# Budget mémoire (requests ≈ 4,3 Gi, sur ~7,6 Gi disponibles après OS + K3s ≈ 1 Gi) :
+#   Cassandra 3 × 1 Gi (heap 512 Mo) · PostgreSQL 256 Mi · ETL 256 Mi · API 192 Mi
+#   frontend 32 Mi · Prometheus 256 Mi · Grafana 128 Mi · exporters ~130 Mi
+# Les 3 nœuds Cassandra restent 3 pods distincts (RF=3 réel, PVC par pod) : seul le heap baisse.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - ../../monitoring
+
+patches:
+  # Strategic merge : les variables d'environnement sont fusionnées par nom
+  - target: { kind: StatefulSet, name: cassandra }
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: cassandra
+      spec:
+        template:
+          spec:
+            containers:
+              - name: cassandra
+                env:
+                  - { name: MAX_HEAP_SIZE, value: 512M }
+                  - { name: HEAP_NEWSIZE, value: 128M }
+                resources:
+                  requests: { cpu: 250m, memory: 1Gi }
+                  limits: { cpu: "1500m", memory: 1536Mi }
+        volumeClaimTemplates:
+          - metadata:
+              name: data
+            spec:
+              accessModes: ["ReadWriteOnce"]
+              resources:
+                requests: { storage: 4Gi }
+  # Une seule réplique des composants stateless : la redondance n'a pas de sens sur
+  # une machine unique et chaque réplique coûte de la RAM.
+  - target: { kind: Deployment, name: "mobility-(api|frontend)" }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  # Avec une seule réplique, un PDB minAvailable=1 bloquerait le drain du nœud.
+  - target: { kind: PodDisruptionBudget, name: mobility-api }
+    patch: |-
+      $patch: delete
+      apiVersion: policy/v1
+      kind: PodDisruptionBudget
+      metadata:
+        name: mobility-api
+  - target: { kind: Deployment, name: prometheus }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/args/2
+        value: --storage.tsdb.retention.time=3d
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 512Mi
