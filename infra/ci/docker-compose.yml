@@ -1,0 +1,60 @@
+# =============================================================================
+# Usine logicielle sur le serveur PC : Jenkins + SonarQube (+ sa base Postgres).
+#   cp .env.example .env && nano .env        # renseigner les secrets
+#   cp ~/.kube/k3s.yaml ./secrets/kubeconfig  # kubeconfig du cluster (jamais versionné)
+#   docker compose up -d --build
+# Jenkins : http://<serveur>:8081   SonarQube : http://<serveur>:9000
+# Puis : ./sonarqube/setup-quality-gate.sh  (crée le Quality Gate du projet)
+# =============================================================================
+name: mobility-ci
+
+services:
+  jenkins:
+    build: ./jenkins
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      SONAR_HOST_URL: http://sonarqube:9000
+    # Accès au démon Docker de l'hôte pour construire les images
+    group_add: ["${DOCKER_GID:-999}"]
+    ports: ["8081:8080", "50000:50000"]
+    volumes:
+      - jenkins-home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    secrets: [kubeconfig]
+    depends_on: [sonarqube]
+
+  sonarqube:
+    image: sonarqube:25.1.0.102122-community
+    restart: unless-stopped
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:?définir SONAR_DB_PASSWORD dans .env}
+    ports: ["9000:9000"]
+    volumes:
+      - sonar-data:/opt/sonarqube/data
+      - sonar-extensions:/opt/sonarqube/extensions
+      - sonar-logs:/opt/sonarqube/logs
+    depends_on: [sonar-db]
+
+  sonar-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sonar
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:?définir SONAR_DB_PASSWORD dans .env}
+    volumes:
+      - sonar-db:/var/lib/postgresql/data
+
+secrets:
+  kubeconfig:
+    file: ./secrets/kubeconfig
+
+volumes:
+  jenkins-home:
+  sonar-data:
+  sonar-extensions:
+  sonar-logs:
+  sonar-db:
