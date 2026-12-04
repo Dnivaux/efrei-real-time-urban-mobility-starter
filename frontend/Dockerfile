@@ -9,7 +9,14 @@ ARG APP_VERSION=dev
 ENV VITE_APP_VERSION=${APP_VERSION}
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+# Branche mainline de nginx : c'est elle qui reçoit les correctifs en premier (la 1.27,
+# abandonnée, et la stable 1.30.6 portaient des CVE critiques signalées par Trivy).
+FROM nginxinc/nginx-unprivileged:mainline-alpine AS runtime
+# Correctifs de sécurité Alpine publiés depuis la construction de l'image de base,
+# puis retour à l'utilisateur non-root de l'image (UID 101).
+USER root
+RUN apk upgrade --no-cache
+USER 101
 ARG APP_VERSION=dev
 ARG GIT_COMMIT=unknown
 LABEL org.opencontainers.image.title="mobility-frontend" \
