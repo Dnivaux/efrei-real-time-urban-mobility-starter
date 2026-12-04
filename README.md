@@ -1,4 +1,4 @@
-# Paname Mobility — Real-Time Urban Mobility Intelligence
+# Paname Mobility : Real-Time Urban Mobility Intelligence
 
 Plateforme de supervision **en temps réel** de la flotte de vélos et trottinettes **Dott à Paris** :
 ingestion GBFS + météo, stockage PostgreSQL / Cassandra (RF=3), API FastAPI, dashboard
