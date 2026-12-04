@@ -1,0 +1,56 @@
+[project]
+name = "urban-mobility-intelligence"
+version = "1.0.0"
+description = "Real-Time Urban Mobility Intelligence — EFREI M2 DE2 CI/CD"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = [".", "backend", "data_pipeline"]
+testpaths = ["tests", "backend/tests", "data_pipeline/tests"]
+addopts = "-ra --strict-markers"
+markers = [
+    "integration: tests nécessitant PostgreSQL/Cassandra réels (exclus par défaut de la CI)",
+]
+
+[tool.coverage.run]
+branch = true
+relative_files = true
+# Racine comme source : chemins du rapport relatifs au dépôt (backend/app/config.py et
+# data_pipeline/etl/config.py restent distincts pour SonarQube). Périmètre = code applicatif.
+source = ["."]
+omit = [
+    "*/__main__.py",
+    "tests/*",
+    "*/tests/*",
+    "scripts/*",
+    "monitoring/*",
+    "frontend/*",
+    "infra/*",
+    ".venv/*",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+fail_under = 80
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+]
+
+[tool.coverage.xml]
+output = "reports/coverage.xml"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "C4"]
+ignore = ["S101", "B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S", "B"]
+"tests/**" = ["S", "B"]
+"monitoring/**" = ["E501"]

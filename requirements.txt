@@ -1,3 +1,3 @@
-requests>=2.32,<3.0
-python-dotenv>=1.0,<2.0
-pytest>=8.0,<9.0
+# Dépendances d'exécution communes (API + ETL). Voir aussi backend/ et data_pipeline/.
+-r backend/requirements.txt
+-r data_pipeline/requirements.txt
