@@ -4,6 +4,8 @@ datasources:
     uid: prometheus
     type: prometheus
     access: proxy
-    url: ${PROMETHEUS_URL:-http://prometheus:9090}
+    # Nom du service, identique en docker compose et en Kubernetes. Pas de « ${VAR:-défaut} » :
+    # Grafana ne connaît pas cette syntaxe et produisait une URL vide (« No data » partout).
+    url: http://prometheus:9090
     isDefault: true
     editable: false

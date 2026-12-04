@@ -24,8 +24,6 @@ spec:
           ports:
             - { name: http, containerPort: 3000 }
           env:
-            - name: PROMETHEUS_URL
-              value: http://prometheus:9090
             - name: GF_SECURITY_ADMIN_USER
               valueFrom: { secretKeyRef: { name: grafana-admin, key: admin-user } }
             - name: GF_SECURITY_ADMIN_PASSWORD
