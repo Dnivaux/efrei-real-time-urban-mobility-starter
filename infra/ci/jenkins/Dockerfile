@@ -18,11 +18,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && unzip -q /tmp/scanner.zip -d /opt && ln -s /opt/sonar-scanner-${SONAR_SCANNER_VERSION}/bin/sonar-scanner /usr/local/bin/sonar-scanner \
     && rm -rf /tmp/scanner.zip /var/lib/apt/lists/*
 
-# Python 3.12 (version du projet, indépendante de celle de la distribution) installé par uv
+# Python 3.12 (version du projet, indépendante de celle de la distribution) installé par uv.
+# /usr/local/bin/python3.12 est un petit script et non un lien symbolique : un venv créé
+# depuis un lien pointerait vers /usr/local/bin et ce Python « standalone » ne retrouverait
+# plus sa bibliothèque standard (erreur « No module named 'encodings' » dans ensurepip).
 COPY --from=ghcr.io/astral-sh/uv:0.5.11 /uv /usr/local/bin/uv
 RUN UV_PYTHON_INSTALL_DIR=/opt/python uv python install 3.12 \
-    && ln -s "$(UV_PYTHON_INSTALL_DIR=/opt/python uv python find 3.12)" /usr/local/bin/python3.12 \
-    && python3.12 --version
+    && ln -s "$(dirname "$(dirname "$(UV_PYTHON_INSTALL_DIR=/opt/python uv python find 3.12)")")" /opt/python/3.12 \
+    && printf '#!/bin/sh\nexec /opt/python/3.12/bin/python3.12 "$@"\n' > /usr/local/bin/python3.12 \
+    && chmod 0755 /usr/local/bin/python3.12 \
+    && python3.12 -m venv /tmp/venv-check && /tmp/venv-check/bin/pip --version \
+    && rm -rf /tmp/venv-check
 
 USER jenkins
 ENV JAVA_OPTS="-Djenkins.install.runSetupWizard=false" \

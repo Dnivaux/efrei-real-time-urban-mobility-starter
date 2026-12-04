@@ -19,6 +19,10 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.ts'],
     css: false,
+    // Marge pour la CI : sur Jenkins, vitest tourne en parallèle de pytest et un test
+    // d'intégration de l'App peut dépasser les 5 s par défaut sans être en échec.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
     reporters: ['default', ['vitest-sonar-reporter', { outputFile: 'coverage/sonar-report.xml' }], ['junit', { outputFile: 'coverage/junit.xml' }]],
     coverage: {
       provider: 'v8',

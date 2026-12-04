@@ -55,7 +55,7 @@ pipeline {
                 stage('Python') {
                     steps {
                         sh '''
-                            python3.12 -m venv .venv
+                            python3.12 -m venv --clear .venv
                             .venv/bin/pip install --upgrade pip
                             .venv/bin/pip install -r requirements-dev.txt
                         '''
