@@ -1,0 +1,38 @@
+# Moindre privilège réseau : les bases ne sont joignables que par les composants qui en ont besoin.
+# (K3s applique les NetworkPolicy nativement via son contrôleur intégré.)
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-access
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: postgres }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: mobility-api } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: mobility-etl } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: postgres-exporter } }
+      ports:
+        - { port: 5432 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: cassandra-access
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: cassandra }
+  policyTypes: ["Ingress"]
+  ingress:
+    # Trafic inter-nœuds (gossip, réplication, nodetool)
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: cassandra } }
+    # Clients CQL
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: mobility-api } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: mobility-etl } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: cassandra-schema } }
+        - podSelector: { matchLabels: { app.kubernetes.io/name: cassandra-consistency-tests } }
+      ports:
+        - { port: 9042 }

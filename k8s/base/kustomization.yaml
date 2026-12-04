@@ -1,0 +1,40 @@
+# Socle applicatif : PostgreSQL, Cassandra (3 nœuds, RF=3), ETL, API, dashboard.
+# Ne pas appliquer directement : passer par un overlay (k8s/overlays/local|prod)
+# ou par scripts/deploy.sh qui fixe les tags d'images.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mobility
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: urban-mobility
+    includeSelectors: false
+
+resources:
+  - namespace.yaml
+  - config/configmap.yaml
+  - postgres/statefulset.yaml
+  - postgres/service.yaml
+  - cassandra/services.yaml
+  - cassandra/statefulset.yaml
+  - cassandra/pdb.yaml
+  - cassandra/schema-job.yaml
+  - etl/deployment.yaml
+  - etl/service.yaml
+  - api/deployment.yaml
+  - api/service.yaml
+  - api/pdb.yaml
+  - frontend/deployment.yaml
+  - frontend/service.yaml
+  - ingress.yaml
+  - network-policies.yaml
+
+# Le schéma CQL versionné (database/cassandra/schema.cql) devient une ConfigMap.
+# Nécessite --load-restrictor=LoadRestrictionsNone (géré par scripts/deploy.sh).
+configMapGenerator:
+  - name: cassandra-schema
+    files:
+      - schema.cql=../../database/cassandra/schema.cql
+
+# Les images restent nommées « mobility-api », « mobility-etl », « mobility-frontend » :
+# scripts/deploy.sh fixe le dépôt Docker Hub et le tag (version + commit) au déploiement.

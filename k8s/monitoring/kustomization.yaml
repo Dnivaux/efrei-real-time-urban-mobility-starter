@@ -1,0 +1,33 @@
+# Supervision technique : Prometheus (+ alertes), Grafana, kube-state-metrics,
+# node-exporter, postgres-exporter. Les configurations sont les MÊMES fichiers que
+# pour docker compose (dossier monitoring/), injectés en ConfigMaps.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mobility
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: urban-mobility
+    includeSelectors: false
+
+resources:
+  - prometheus.yaml
+  - grafana.yaml
+  - kube-state-metrics.yaml
+  - node-exporter.yaml
+  - postgres-exporter.yaml
+
+configMapGenerator:
+  - name: prometheus-config
+    files:
+      - prometheus.yml=../../monitoring/prometheus/prometheus.k8s.yml
+      - alerts.yml=../../monitoring/prometheus/alerts.yml
+  - name: grafana-datasources
+    files:
+      - prometheus.yml=../../monitoring/grafana/provisioning/datasources/prometheus.yml
+  - name: grafana-dashboard-providers
+    files:
+      - dashboards.yml=../../monitoring/grafana/provisioning/dashboards/dashboards.yml
+  - name: grafana-dashboards
+    files:
+      - mobility-technical.json=../../monitoring/grafana/dashboards/mobility-technical.json

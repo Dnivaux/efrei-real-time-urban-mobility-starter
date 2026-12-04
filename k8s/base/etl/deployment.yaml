@@ -1,0 +1,60 @@
+# Une seule instance d'ETL (Recreate) : évite deux ingestions concurrentes du même snapshot.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mobility-etl
+  labels: { app.kubernetes.io/name: mobility-etl, app.kubernetes.io/component: etl }
+spec:
+  replicas: 1
+  revisionHistoryLimit: 10
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: { app.kubernetes.io/name: mobility-etl }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: mobility-etl, app.kubernetes.io/component: etl, app.kubernetes.io/version: dev }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9100"
+        prometheus.io/path: /metrics
+        prometheus.io/job: mobility-etl
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60   # termine le cycle en cours sur SIGTERM
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: etl
+          image: mobility-etl
+          ports:
+            - { name: metrics, containerPort: 9100 }
+          envFrom:
+            - configMapRef: { name: mobility-config }
+            - secretRef: { name: mobility-secrets }
+          env:
+            - name: APP_VERSION
+              valueFrom: { fieldRef: { fieldPath: "metadata.labels['app.kubernetes.io/version']" } }
+          readinessProbe:
+            httpGet: { path: /metrics, port: metrics }
+            periodSeconds: 15
+          livenessProbe:
+            httpGet: { path: /metrics, port: metrics }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}

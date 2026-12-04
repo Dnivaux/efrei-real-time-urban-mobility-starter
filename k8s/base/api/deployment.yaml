@@ -1,0 +1,70 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mobility-api
+  labels: { app.kubernetes.io/name: mobility-api, app.kubernetes.io/component: api }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 10          # historique conservé pour « kubectl rollout undo »
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }   # zéro interruption
+  selector:
+    matchLabels: { app.kubernetes.io/name: mobility-api }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: mobility-api, app.kubernetes.io/component: api, app.kubernetes.io/version: dev }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+        prometheus.io/job: mobility-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: api
+          image: mobility-api
+          ports:
+            - { name: http, containerPort: 8000 }
+          envFrom:
+            - configMapRef: { name: mobility-config }
+            - secretRef: { name: mobility-secrets }
+          env:
+            - name: APP_VERSION
+              valueFrom: { fieldRef: { fieldPath: "metadata.labels['app.kubernetes.io/version']" } }
+          lifecycle:
+            # Laisse le temps aux endpoints (Service / Traefik) d'oublier le pod avant l'arrêt
+            preStop:
+              exec: { command: ["sleep", "5"] }
+          startupProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            # Prêt seulement si PostgreSQL répond (Cassandra : mode dégradé toléré)
+            httpGet: { path: /api/health/ready, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet: { path: /api/health, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}

@@ -1,0 +1,27 @@
+# Configuration NON sensible. Les mots de passe sont dans le Secret « mobility-secrets »
+# créé hors dépôt (voir k8s/secret.example.yaml et docs/deployment.md).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mobility-config
+data:
+  APP_ENV: production
+  LOG_LEVEL: INFO
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: mobility
+  CASSANDRA_ENABLED: "true"
+  # Les trois pods du StatefulSet, résolus via le service headless « cassandra »
+  CASSANDRA_CONTACT_POINTS: cassandra-0.cassandra,cassandra-1.cassandra,cassandra-2.cassandra
+  CASSANDRA_PORT: "9042"
+  CASSANDRA_KEYSPACE: mobility
+  CASSANDRA_DATACENTER: dc1
+  CASSANDRA_REPLICATION_FACTOR: "3"
+  # Écriture QUORUM (2/3 répliques) : tolère la perte d'un nœud sans perdre la durabilité.
+  # Lecture ONE : latence minimale pour le dashboard ; QUORUM possible pour une lecture forte.
+  CASSANDRA_WRITE_CONSISTENCY: QUORUM
+  CASSANDRA_READ_CONSISTENCY: ONE
+  CASSANDRA_HISTORY_TTL_SECONDS: "259200"
+  ETL_INTERVAL_SECONDS: "300"
+  ETL_METRICS_PORT: "9100"
+  API_CORS_ORIGINS: ""

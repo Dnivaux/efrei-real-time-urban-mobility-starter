@@ -1,0 +1,7 @@
+# Production : serveur K3s (application + supervision).
+# Déployer avec : scripts/deploy.sh <tag> prod   (fixe images, version et change-cause)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - ../../monitoring

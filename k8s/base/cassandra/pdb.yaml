@@ -1,0 +1,10 @@
+# Au plus un nœud Cassandra indisponible lors des opérations volontaires (drain, mise à jour) :
+# le QUORUM (2/3) reste toujours atteignable.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cassandra
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: cassandra }

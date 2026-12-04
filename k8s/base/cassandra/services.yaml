@@ -1,0 +1,16 @@
+# Service HEADLESS : donne à chaque pod un nom DNS stable
+# (cassandra-0.cassandra.mobility.svc.cluster.local, ...) utilisé pour les seeds et les clients.
+# publishNotReadyAddresses : indispensable pour que les nœuds se découvrent avant d'être prêts.
+apiVersion: v1
+kind: Service
+metadata:
+  name: cassandra
+  labels: { app.kubernetes.io/name: cassandra }
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector: { app.kubernetes.io/name: cassandra }
+  ports:
+    - { name: cql, port: 9042 }
+    - { name: intra-node, port: 7000 }
+    - { name: jmx, port: 7199 }

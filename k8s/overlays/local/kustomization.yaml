@@ -1,0 +1,38 @@
+# Cluster de test sur poste de développement (K3s/k3d, ~6 Go de RAM) :
+# mêmes manifests que la prod, ressources réduites, images importées localement.
+#   DOCKERHUB_NAMESPACE=local scripts/deploy.sh local local
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+  - ../../monitoring
+
+patches:
+  # Strategic merge : les variables d'environnement sont fusionnées par nom
+  - target: { kind: StatefulSet, name: cassandra }
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: cassandra
+      spec:
+        template:
+          spec:
+            containers:
+              - name: cassandra
+                env:
+                  - { name: MAX_HEAP_SIZE, value: 512M }
+                  - { name: HEAP_NEWSIZE, value: 128M }
+                resources:
+                  requests: { cpu: 100m, memory: 1Gi }
+                  limits: { cpu: "1", memory: 1536Mi }
+  - target: { kind: Deployment, name: "mobility-(api|frontend)" }
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 1
+  - target: { kind: Deployment, labelSelector: "app.kubernetes.io/component in (api,etl,frontend)" }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/imagePullPolicy
+        value: IfNotPresent

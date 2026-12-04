@@ -1,0 +1,78 @@
+# Règles d'alerte partagées (compose et Kubernetes).
+groups:
+  - name: mobility-availability
+    rules:
+      - alert: ApiDown
+        expr: up{component="api"} == 0 or up{job=~".*mobility-api.*"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "L'API FastAPI ne répond plus au scrape Prometheus"
+
+      - alert: EtlStalled
+        expr: time() - etl_last_success_timestamp_seconds > 900
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Aucun snapshot réussi depuis plus de 15 minutes"
+
+      - alert: DottSourceDown
+        expr: etl_source_up{source="dott"} == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Le flux Dott GBFS est indisponible"
+
+      - alert: PostgresUnreachable
+        expr: mobility_dependency_up{name="postgres"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "PostgreSQL injoignable depuis l'API"
+
+      - alert: CassandraNodeDown
+        expr: mobility_cassandra_node_up == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Le nœud Cassandra {{ $labels.address }} est vu « down » par le driver"
+
+      - alert: CassandraQuorumLost
+        expr: sum(mobility_cassandra_node_up) < 2 and count(mobility_cassandra_node_up) >= 3
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Moins de 2 nœuds Cassandra disponibles : QUORUM impossible (RF=3)"
+
+      - alert: HighApiErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Plus de 5 % de réponses 5xx sur l'API"
+
+  - name: mobility-kubernetes
+    rules:
+      - alert: PodNotReady
+        expr: kube_pod_status_ready{namespace="mobility", condition="true"} == 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Pod {{ $labels.pod }} non prêt depuis 5 minutes"
+
+      - alert: PodRestarting
+        expr: increase(kube_pod_container_status_restarts_total{namespace="mobility"}[15m]) > 3
+        labels: { severity: warning }
+        annotations:
+          summary: "Le conteneur {{ $labels.container }} redémarre en boucle"
+
+      - alert: HighMemoryUsage
+        expr: |
+          sum by (pod) (container_memory_working_set_bytes{namespace="mobility", container!=""})
+            / sum by (pod) (kube_pod_container_resource_limits{namespace="mobility", resource="memory"}) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Le pod {{ $labels.pod }} utilise plus de 90 % de sa limite mémoire"
