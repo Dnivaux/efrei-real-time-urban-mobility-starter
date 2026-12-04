@@ -34,7 +34,7 @@ Rapports produits pour SonarQube :
 | `reports/junit-python.xml` | Résultats pytest |
 | `frontend/coverage/lcov.info` | Couverture TypeScript |
 | `frontend/coverage/sonar-report.xml` | Résultats Vitest (format Generic Test Execution) |
-| `frontend/coverage/junit.xml` | Résultats Vitest (affichés par Jenkins) |
+| `frontend/coverage/junit.xml` | Résultats Vitest (format JUnit, archivés par la CI) |
 
 ### Exclusions (justifiées)
 
@@ -71,8 +71,6 @@ appliqué au projet :
 Dans GitHub Actions, le job **SonarQube** lance le scanner avec `sonar.qualitygate.wait=true` sur un
 SonarQube éphémère configuré par ce script : si le Quality Gate échoue, le pipeline s'arrête **avant**
 la construction et la publication des images (voir [ci-cd.md](ci-cd.md#sonarqube-éphémère-sans-sonarcloud)).
-Dans la variante Jenkins, le stage **Quality Gate** appelle `waitForQualityGate abortPipeline: true` ;
-le webhook SonarQube → Jenkins (`/sonarqube-webhook/`) est créé par le même script.
 
 ### Security Hotspots
 

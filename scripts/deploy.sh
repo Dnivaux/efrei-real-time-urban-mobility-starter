@@ -3,7 +3,7 @@
 # Déploie une version précise sur Kubernetes, attend la fin des rollouts et
 # REVIENT AUTOMATIQUEMENT à la version précédente si un Deployment échoue.
 #   DOCKERHUB_NAMESPACE=moncompte scripts/deploy.sh 1.0.42-a1b2c3d4 [prod|local]
-# Appelé par le stage « Déploiement Kubernetes » du Jenkinsfile.
+# Appelé par le job « Déploiement K3s » de GitHub Actions (runner auto-hébergé sur le Pi).
 # =============================================================================
 set -euo pipefail
 

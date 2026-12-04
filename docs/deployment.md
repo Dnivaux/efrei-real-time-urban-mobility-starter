@@ -2,29 +2,18 @@
 
 ## Cible
 
-Serveur personnel Linux (Ubuntu/Debian) exposé sur Internet, K3s mono-nœud.
-
-| Ressource | Minimum | Conseillé |
-|---|---|---|
-| CPU | 4 vCPU | 6+ |
-| RAM | 12 Go | 16 Go (3 × Cassandra à 2–2,5 Go + application + Jenkins + SonarQube) |
-| Disque | 40 Go SSD | 80 Go |
-
-> Le cluster de test du projet a été validé sur un K3s v1.31 conteneurisé (6 Go de RAM, overlay `local`) :
-> déploiement initial, mises à jour, rollback automatique et manuel, scénarios Cassandra.
-
-### Variante : Raspberry Pi 5 (8 Go), overlay `rpi`
-
-Le cahier des charges (§5.7) autorise « une distribution légère telle que K3s sur un serveur personnel ».
-Le Pi est une machine distincte du poste de développement, pilotée par SSH et déployée par le pipeline.
-Pour valider l'exigence, il doit aussi être **joignable par le formateur** (voir *Exposition publique*).
+**Raspberry Pi 5 (8 Go)** personnel, K3s mono-nœud (arm64), overlay `k8s/overlays/rpi`. Le cahier des
+charges (§5.7) autorise « une distribution légère telle que K3s sur un serveur personnel » : le Pi est une
+machine distincte du poste de développement, administrée par SSH, déployée par le pipeline GitHub Actions
+et exposée publiquement (voir *Accès de démonstration*).
 
 | Élément | Choix |
 |---|---|
-| Système | Raspberry Pi OS Lite 64 bits (ou Ubuntu Server arm64), **démarré sur SSD** (NVMe ou USB 3) |
-| K3s | mono-nœud, mêmes manifests que la prod via `k8s/overlays/rpi` |
-| Images | publiées en **multi-architecture** `linux/amd64` + `linux/arm64` (buildx + QEMU, dans Jenkins et GitHub Actions) ; la variante arm64 est scannée par Trivy avant le déploiement |
-| Jenkins / SonarQube | restent sur le PC (`infra/ci`) : ils ne tiennent pas dans 8 Go en plus de l'application |
+| Système | Raspberry Pi OS Lite 64 bits, **démarré sur SSD** (NVMe ou USB 3) |
+| K3s | v1.31, mono-nœud, Traefik et stockage `local-path` inclus |
+| Images | publiées en **multi-architecture** `linux/amd64` + `linux/arm64` (buildx + QEMU sur les runners GitHub) ; la variante arm64 est scannée par Trivy avant le déploiement |
+| Déploiement | runner GitHub Actions auto-hébergé **sur le Pi** (label `k3s`), voir [ci-cd.md](ci-cd.md#runner-auto-hébergé-pour-le-déploiement) |
+| Accès distant | Tailscale (SSH, administration) et Tailscale Funnel (URL publique HTTPS) |
 
 Budget mémoire de l'overlay `rpi` (requests ≈ 4,2 Gi, limits ≈ 7,9 Gi, sur ~7,6 Gi disponibles) :
 
@@ -34,29 +23,12 @@ Budget mémoire de l'overlay `rpi` (requests ≈ 4,2 Gi, limits ≈ 7,9 Gi, sur 
 | API, dashboard | 1 réplique (au lieu de 2) ; PDB de l'API retiré (il bloquerait le drain avec 1 seule réplique) |
 | Prometheus | rétention 3 jours, 512 Mi max |
 
-Préparation (une fois, sur le Pi) :
+L'overlay `prod` reste disponible pour un serveur x86 de 16 Go (4 vCPU, 40 Go SSD) : mêmes manifests,
+ressources complètes (Cassandra 2–2,5 Go par nœud, 2 répliques API et dashboard).
 
-```bash
-git clone https://github.com/<votre-compte>/efrei-real-time-urban-mobility-starter.git urban-mobility
-cd urban-mobility
-sudo PUBLIC_IP=<ip-du-pi-sur-le-lan-ou-tailscale> bash infra/k3s/prepare-rpi.sh
-# → active le cgroup « memory », passe au noyau à pages de 4 Ko, vérifie le SSD ;
-#   demande un reboot si nécessaire, puis (relancé) exécute install-k3s.sh
-```
-
-Déploiement : les pipelines utilisent l'overlay `rpi` par défaut (paramètre Jenkins `K8S_OVERLAY`,
-variable GitHub `K8S_OVERLAY`). À la main : `scripts/deploy.sh <tag> rpi`.
-Le runner GitHub auto-hébergé (label `k3s`) peut être installé directement sur le Pi (runner Linux ARM64).
-
-**Exposition publique** (le Pi est derrière la box) — une des options suivantes :
-
-| Option | URL obtenue | Remarques |
-|---|---|---|
-| Tailscale Funnel | `https://<pi>.<tailnet>.ts.net` | gratuit, HTTPS, aucun port ouvert ; Tailscale donne aussi à Jenkins un accès privé à l'API K8s (6443) |
-| Cloudflare Tunnel | `https://mobility.<votre-domaine>` | gratuit, HTTPS, nécessite un domaine géré par Cloudflare |
-| Redirection de port + DNS dynamique | `http://<nom>.duckdns.org` | ouvrir uniquement 80/443 sur la box ; **jamais 6443** |
-
-Dans tous les cas, l'API Kubernetes (6443) et Prometheus restent privés (LAN ou Tailscale).
+> Le cluster de test du projet a d'abord été validé sur un K3s v1.31 conteneurisé (6 Go de RAM, overlay
+> `local`) : déploiement initial, mises à jour, rollback automatique et manuel, scénarios Cassandra.
+> Premier déploiement sur le Pi : tag `1.0.4-bb67881d`, 3 nœuds Cassandra `UN`, smoke test 8/8.
 
 ## Manifests
 
@@ -76,7 +48,7 @@ k8s/
 │                             node-exporter, postgres-exporter (configs = dossier monitoring/)
 ├── overlays/
 │   ├── prod/                 base + monitoring
-│   ├── rpi/                  idem, dimensionné pour un Raspberry Pi 5 (8 Go, arm64)
+│   ├── rpi/                  idem, dimensionné pour le Raspberry Pi 5 (8 Go, arm64) — cible
 │   └── local/                idem, ressources réduites (poste de dev / k3d)
 └── secret.example.yaml       modèle de Secret (jamais rempli dans Git)
 ```
@@ -93,21 +65,35 @@ Bonnes pratiques appliquées à chaque workload :
 | Disponibilité | PodDisruptionBudgets (Cassandra : 1 nœud max indisponible ; API : 1 pod min) |
 | Traçabilité | label `app.kubernetes.io/version` = tag, annotation `kubernetes.io/change-cause` = tag + commit + date |
 
-## 1. Préparer le serveur
+## 1. Préparer le Raspberry Pi
 
 ```bash
-# Sur le serveur
-git clone https://github.com/<votre-compte>/efrei-real-time-urban-mobility-starter.git urban-mobility
-cd urban-mobility
-sudo PUBLIC_IP=<ip-publique> bash infra/k3s/install-k3s.sh
+# Sur le Pi (Raspberry Pi OS Lite 64 bits sur SSD, Tailscale installé : tailscale up)
+sudo apt update && sudo apt install -y git curl
+git clone -b dev https://github.com/<votre-compte>/efrei-real-time-urban-mobility-starter.git ~/urban-mobility
+cd ~/urban-mobility
+sudo PUBLIC_IP=$(tailscale ip -4) bash infra/k3s/prepare-rpi.sh
+# → reboot demandé la première fois : sudo reboot, puis relancer la même commande
 ```
 
-Le script installe K3s (Traefik + stockage `local-path` inclus), règle les paramètres noyau
-recommandés pour Cassandra et produit un kubeconfig distant `/root/k3s-jenkins.yaml` (à copier dans
-`infra/ci/secrets/kubeconfig` pour Jenkins — **jamais dans Git**).
+`prepare-rpi.sh` active le contrôleur cgroup `memory` (désactivé par défaut sur Raspberry Pi OS, requis
+par K3s), passe au noyau à pages de 4 Ko (le noyau Pi 5 utilise 16 Ko, mal supporté par certaines images
+arm64) et refuse une carte SD (sauf `ALLOW_SD=1`). Il lance ensuite `install-k3s.sh`, qui installe K3s,
+règle les paramètres noyau recommandés pour Cassandra et produit un kubeconfig distant
+`/root/k3s-remote.yaml` (administration depuis un autre poste — **jamais dans Git**).
 
-Pare-feu : ouvrir 80 (dashboard) ; 30300 (Grafana) ; restreindre 6443 (API Kubernetes) et 30090
-(Prometheus) au réseau d'administration.
+Accès `kubectl` pour l'utilisateur (et le runner GitHub) :
+
+```bash
+mkdir -p ~/.kube && sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config
+sudo chown "$USER": ~/.kube/config && chmod 600 ~/.kube/config
+```
+
+Aucun port n'est ouvert sur la box : l'administration passe par Tailscale, le runner GitHub se connecte
+en sortie, et seul le dashboard (et Grafana) est publié par Tailscale Funnel. L'API Kubernetes (6443) et
+Prometheus restent privés.
+
+> Serveur x86 (overlay `prod`) : `sudo PUBLIC_IP=<ip> bash infra/k3s/install-k3s.sh` directement.
 
 ## 2. Créer les secrets (une fois)
 
@@ -124,11 +110,13 @@ kubectl -n mobility get secret grafana-admin -o jsonpath='{.data.admin-password}
 
 ## 3. Déployer
 
-Automatiquement par GitHub Actions (job *Déploiement K3s*, runner auto-hébergé, voir [ci-cd.md](ci-cd.md#runner-auto-hébergé-pour-le-déploiement)) ou Jenkins (stage *Déploiement Kubernetes*), ou à la main :
+Automatiquement par GitHub Actions à chaque push sur `dev` / `main` (job *Déploiement K3s*, exécuté par le
+runner du Pi, overlay `rpi` ; voir [ci-cd.md](ci-cd.md#runner-auto-hébergé-pour-le-déploiement)), ou à la
+main sur le Pi :
 
 ```bash
-export DOCKERHUB_NAMESPACE=<compte-docker-hub>
-scripts/deploy.sh 1.0.42-a1b2c3d4            # overlay prod par défaut
+export DOCKERHUB_NAMESPACE=dnivaux
+scripts/deploy.sh 1.0.4-bb67881d rpi         # sans 2e argument : overlay prod
 ```
 
 `deploy.sh` :
@@ -140,7 +128,8 @@ scripts/deploy.sh 1.0.42-a1b2c3d4            # overlay prod par défaut
 5. attend PostgreSQL, les 3 nœuds Cassandra, le Job de schéma, puis chaque Deployment ;
 6. **en cas d'échec d'un rollout, exécute `kubectl rollout undo` et sort en erreur** (le pipeline échoue).
 
-Premier déploiement : ~6 min (démarrage séquentiel des 3 nœuds Cassandra). Mises à jour : ~1 min.
+Premier déploiement : ~10 à 15 min sur le Pi (téléchargement des images, démarrage séquentiel des 3 nœuds
+Cassandra). Mises à jour : ~1 min.
 
 ## 4. Vérifier
 
@@ -163,12 +152,22 @@ kubectl -n mobility rollout history deployment/mobility-api
 
 ## Accès de démonstration
 
-| Service | URL |
-|---|---|
-| Dashboard | `http://<ip-du-serveur>/` |
-| API (Swagger) | `http://<ip-du-serveur>/api/docs` |
-| Grafana | `http://<ip-du-serveur>:30300` (identifiants : Secret `grafana-admin`) |
-| Prometheus | `http://<ip-du-serveur>:30090` (accès restreint) |
+URL publiques (Tailscale Funnel, HTTPS, sans port ouvert sur la box) :
+
+```bash
+# Sur le Pi, une fois (Funnel à autoriser sur le compte Tailscale au premier lancement)
+LAN_IP=$(hostname -I | awk '{print $1}')
+sudo tailscale funnel --bg http://$LAN_IP:80                      # dashboard + API
+sudo tailscale funnel --bg --https=8443 http://127.0.0.1:30300    # Grafana
+tailscale funnel status
+```
+
+| Service | URL publique | Réseau local / Tailscale |
+|---|---|---|
+| Dashboard | `https://raspberrypi.<tailnet>.ts.net/` | `http://<ip-du-pi>/` |
+| API (Swagger) | `https://raspberrypi.<tailnet>.ts.net/api/docs` | `http://<ip-du-pi>/api/docs` |
+| Grafana | `https://raspberrypi.<tailnet>.ts.net:8443/` (identifiants : Secret `grafana-admin`) | `http://<ip-du-pi>:30300` |
+| Prometheus | — (non publié) | `http://<ip-du-pi>:30090` |
 
 ## Mise à jour
 
@@ -222,7 +221,7 @@ $ scripts/rollback.sh --to-tag v2
 > `--to-tag`. Les schémas de données sont rétro-compatibles (ajouts uniquement, `IF NOT EXISTS`) :
 > PostgreSQL et Cassandra ne sont pas concernés par le retour arrière applicatif.
 
-Équivalent depuis la CI : relancer un run GitHub Actions antérieur (*Re-run all jobs*, qui redéploie son tag) ou un build Jenkins (*Rebuild*), ou exécuter
+Équivalent depuis la CI : relancer un run GitHub Actions antérieur (*Re-run all jobs*, qui redéploie son tag), ou exécuter
 `scripts/rollback.sh --to-tag <tag>` avec le kubeconfig.
 
 ## Désinstallation

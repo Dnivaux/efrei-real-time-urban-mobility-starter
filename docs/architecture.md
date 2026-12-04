@@ -90,10 +90,9 @@ Modélisation **orientée requêtes** :
 | **PostgreSQL + Cassandra** | Polyglot persistence : relationnel pour l'état courant filtrable ; Cassandra pour un historique volumineux, en écriture continue, répliqué et tolérant aux pannes |
 | **React + MapLibre** | Rendu WebGL de milliers de points, styles vectoriels libres (OpenFreeMap, sans clé API) |
 | **nginx** devant le front | Statique + reverse-proxy `/api` : même origine, aucun CORS en production |
-| **Kustomize** | Manifests déclaratifs natifs `kubectl`, overlays local/prod sans moteur de templates |
-| **K3s** | Kubernetes certifié léger pour un serveur personnel ; Traefik et stockage local inclus |
-| **GitHub Actions** | Pipeline principal (accord de l'enseignant) : runners hébergés, SonarQube éphémère, aucun serveur CI à maintenir ; runner auto-hébergé pour atteindre le cluster K3s |
-| **Jenkins (JCasC)** | Variante auto-hébergée fournie (`Jenkinsfile`, `infra/ci/`) : mêmes étapes, même Quality Gate, configuration versionnée |
+| **Kustomize** | Manifests déclaratifs natifs `kubectl`, overlays local/prod/rpi sans moteur de templates |
+| **K3s** | Kubernetes certifié léger pour un serveur personnel (Raspberry Pi 5, arm64) ; Traefik et stockage local inclus |
+| **GitHub Actions** | Remplace Jenkins (accord de l'enseignant) : runners hébergés, SonarQube éphémère, aucun serveur CI à maintenir ; images multi-architecture ; runner auto-hébergé sur le Pi pour atteindre le cluster K3s sans ouvrir de port |
 
 ## Tolérance aux pannes
 

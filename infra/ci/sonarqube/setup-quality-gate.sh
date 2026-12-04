@@ -3,13 +3,13 @@
 # Configure SonarQube pour le projet (idempotent) :
 #   - projet urban-mobility-intelligence
 #   - Quality Gate « Urban Mobility » BLOQUANT et appliqué au projet
-#   - webhook vers Jenkins (indispensable à waitForQualityGate)
-#   - jeton d'analyse à copier dans infra/ci/.env (SONAR_TOKEN)
+#   - jeton d'analyse (SONAR_TOKEN)
 # Usage : SONAR_ADMIN_PASSWORD=... ./setup-quality-gate.sh [http://localhost:9000]
 # Variables optionnelles :
-#   JENKINS_WEBHOOK_URL=""        pas de webhook (ex. SonarQube éphémère de GitHub Actions)
 #   TOKEN_OUTPUT_FILE=chemin      écrit le jeton dans ce fichier au lieu de l'afficher
-# Le même script configure le SonarQube local (Jenkins) et celui de la CI GitHub Actions.
+#   GENERATE_TOKEN=false          ne génère pas de jeton
+# Le même script configure le SonarQube éphémère de GitHub Actions et le SonarQube local
+# (infra/ci/docker-compose.yml) : mêmes conditions de Quality Gate.
 # =============================================================================
 set -euo pipefail
 
@@ -18,8 +18,6 @@ ADMIN_USER="${SONAR_ADMIN_USER:-admin}"
 : "${SONAR_ADMIN_PASSWORD:?Définir SONAR_ADMIN_PASSWORD (mot de passe admin SonarQube)}"
 PROJECT_KEY="${SONAR_PROJECT_KEY:-urban-mobility-intelligence}"
 GATE="${SONAR_GATE_NAME:-Urban Mobility}"
-# Non défini → webhook Jenkins par défaut ; défini à vide → aucun webhook
-JENKINS_WEBHOOK="${JENKINS_WEBHOOK_URL-http://jenkins:8080/sonarqube-webhook/}"
 
 api() {  # api METHOD PATH [curl args...]
   local method="$1" path="$2"; shift 2
@@ -62,16 +60,8 @@ api POST /api/qualitygates/select --data-urlencode "gateName=${GATE}" \
   --data-urlencode "projectKey=${PROJECT_KEY}" >/dev/null
 echo "→ Quality Gate appliqué au projet"
 
-if [[ -n "$JENKINS_WEBHOOK" ]]; then
-  echo "→ Webhook Jenkins (${JENKINS_WEBHOOK})"
-  if ! api GET /api/webhooks/list | grep -q "\"url\":\"${JENKINS_WEBHOOK}\""; then
-    api POST /api/webhooks/create --data-urlencode "name=jenkins" \
-      --data-urlencode "url=${JENKINS_WEBHOOK}" >/dev/null
-  fi
-fi
-
 if [[ "${GENERATE_TOKEN:-true}" == "true" ]]; then
-  name="jenkins-$(date +%Y%m%d%H%M%S)"
+  name="analyse-$(date +%Y%m%d%H%M%S)"
   token=$(api POST /api/user_tokens/generate --data-urlencode "name=${name}" \
     --data-urlencode "type=GLOBAL_ANALYSIS_TOKEN" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')
   if [[ -n "${TOKEN_OUTPUT_FILE:-}" ]]; then
@@ -79,9 +69,8 @@ if [[ "${GENERATE_TOKEN:-true}" == "true" ]]; then
     echo "→ Jeton d'analyse écrit dans ${TOKEN_OUTPUT_FILE}"
   else
     echo
-    echo "Jeton d'analyse généré (${name}) — à placer dans infra/ci/.env :"
-    echo "  SONAR_TOKEN=${token}"
-    echo "puis : docker compose up -d jenkins"
+    echo "Jeton d'analyse généré (${name}) — pour l'analyse locale :"
+    echo "  export SONAR_HOST_URL=${SONAR_URL} SONAR_TOKEN=${token} && make sonar"
   fi
 fi
 echo "Configuration SonarQube terminée."

@@ -1,11 +1,10 @@
 # Pipeline CI/CD
 
-Le pipeline principal tourne sur **GitHub Actions** ([`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml)),
-avec l'accord de l'enseignant. Le [`Jenkinsfile`](../Jenkinsfile) et l'usine `infra/ci/` (Jenkins + SonarQube)
-restent fournis comme variante auto-hébergée : ils exécutent exactement les mêmes étapes, avec la même
-Quality Gate (même script [`setup-quality-gate.sh`](../infra/ci/sonarqube/setup-quality-gate.sh)).
+Le pipeline tourne sur **GitHub Actions** ([`.github/workflows/ci-cd.yml`](../.github/workflows/ci-cd.yml)),
+à la place de Jenkins, avec l'accord de l'enseignant. Les runners hébergés par GitHub testent, analysent,
+construisent et publient ; un runner **auto-hébergé sur le Raspberry Pi** déploie sur le cluster K3s.
 
-## Pipeline principal : GitHub Actions
+## Déroulement
 
 ```mermaid
 flowchart LR
@@ -15,8 +14,8 @@ flowchart LR
   D -- échec --> X[[Pipeline stoppé]]
   D -- OK --> E[Build ×3<br/>api · etl · frontend]
   E --> F[Scan Trivy]
-  F --> G[Docker Hub<br/>dev / main]
-  G --> H[Déploiement K3s<br/>runner du serveur]
+  F --> G[Docker Hub<br/>amd64 + arm64]
+  G --> H[Déploiement K3s<br/>runner du Raspberry Pi]
   H --> I[Vérification<br/>pods · Cassandra · smoke test]
   H -- rollout KO --> R[[Rollback automatique]]
 ```
@@ -26,8 +25,8 @@ flowchart LR
 | **Python — lint et tests** | `ruff check`, `ruff format --check`, pytest (JUnit + `coverage.xml`, seuil 80 %) | style, test KO, couverture < 80 % |
 | **React — typage et tests** | `tsc -b`, vitest (lcov, sonar-report, junit) | erreur de type, test KO |
 | **SonarQube — analyse et Quality Gate** | démarre un SonarQube Community **dans le runner**, le configure avec `setup-quality-gate.sh`, lance `sonar-scanner` avec `sonar.qualitygate.wait=true`, publie les conditions dans le résumé du run | **Quality Gate ≠ Passed** |
-| **Image mobility-api / -etl / -frontend** (matrice) | `docker build`, tags `1.0.<run>-<sha8>` et `sha-<sha8>`, scan Trivy (CVE critiques corrigeables), `docker push` sur `dev` / `main` | build, CVE critique, push |
-| **Déploiement K3s et vérification** | `scripts/deploy.sh <tag>` (rollback automatique) puis `scripts/verify-deployment.sh` | rollout ou vérification KO |
+| **Image mobility-api / -etl / -frontend** (matrice) | `docker build`, tags `1.0.<run>-<sha8>` et `sha-<sha8>`, scan Trivy (CVE critiques corrigeables) ; sur `dev` / `main` : `docker buildx build --push` **multi-architecture** `linux/amd64,linux/arm64` (QEMU) puis scan Trivy de la variante arm64 | build, CVE critique, push |
+| **Déploiement K3s et vérification** | sur le runner du Pi : `scripts/deploy.sh <tag> rpi` (rollback automatique) puis `scripts/verify-deployment.sh` | rollout ou vérification KO |
 
 Déclencheurs : `push` sur `dev` / `main` (pipeline complet), `pull_request` vers `dev` / `main` (tests,
 analyse et build **sans** publication), `workflow_dispatch` (lancement manuel, options `deploy` et
@@ -36,14 +35,14 @@ analyse et build **sans** publication), `workflow_dispatch` (lancement manuel, o
 ### SonarQube éphémère (sans SonarCloud)
 
 Les runners GitHub n'atteignent pas un SonarQube installé sur le réseau local. Le job démarre donc
-`sonarqube:25.1.0.102122-community` (la même version que `infra/ci`) dans le runner, attend l'état `UP`,
+`sonarqube:25.1.0.102122-community` (la même version que le SonarQube local de `infra/ci`) dans le runner, attend l'état `UP`,
 remplace le mot de passe `admin` par une valeur aléatoire propre au run (masquée dans les logs), crée le
 projet et la Quality Gate « Urban Mobility », génère un jeton d'analyse jetable puis lance l'analyse.
 Le scanner attend le verdict de la Quality Gate : si elle échoue, le job échoue et **aucune image n'est
 construite ni publiée**. Le tableau des conditions et des mesures (couverture, duplication, bugs,
 vulnérabilités, hotspots) apparaît dans le résumé du run — c'est la capture à fournir pour SonarQube.
-Pour consulter le détail dans l'interface, lancer la même analyse sur le SonarQube local (`make sonar`
-ou le pipeline Jenkins).
+Pour consulter le détail dans l'interface, lancer la même analyse sur le SonarQube local
+(voir *SonarQube local* plus bas).
 
 Comme l'instance est neuve à chaque run, il n'y a pas d'historique : SonarQube ignore les conditions
 « nouveau code » à la première analyse et applique les conditions sur le **code global** (couverture
@@ -59,68 +58,55 @@ Comme l'instance est neuve à chaque run, il n'y a pas d'historique : SonarQube 
 | `DOCKERHUB_TOKEN` | Secret | **access token** Docker Hub (Read & Write) | Publication |
 | `DOCKERHUB_NAMESPACE` | Variable | compte Docker Hub qui reçoit les images | Build, publication, déploiement |
 | `KUBECONFIG` | Secret (optionnel) | kubeconfig du cluster K3s ; à défaut, celui du runner | Déploiement |
-| `DEPLOY_ENABLED` | Variable | `true` quand le runner du serveur est installé | Active le job de déploiement |
+| `DEPLOY_ENABLED` | Variable | `true` quand le runner du Pi est installé | Active le job de déploiement |
+| `K8S_OVERLAY` | Variable (optionnelle) | overlay Kustomize, `rpi` par défaut (`prod` pour un serveur 16 Go) | Déploiement |
 
 Le jeton Docker Hub passe par `docker login --password-stdin` ; GitHub masque les secrets dans les logs.
 Le `GITHUB_TOKEN` est limité à `contents: read`.
 
+> Ce dépôt a deux remotes (`origin` = fork, `upstream` = dépôt de référence) : `gh variable` et `gh secret`
+> visent `upstream` par défaut. Toujours préciser `-R <compte>/efrei-real-time-urban-mobility-starter`.
+
 ### Runner auto-hébergé pour le déploiement
 
-Le cluster K3s est sur le réseau du serveur : seul un runner installé **sur le serveur** peut l'atteindre.
-Tant que `DEPLOY_ENABLED` n'est pas à `true`, le job de déploiement est ignoré et le pipeline s'arrête,
-au vert, après la publication Docker Hub.
+Le cluster K3s tourne sur un Raspberry Pi 5 derrière une box : les runners GitHub ne peuvent pas
+l'atteindre. Un runner **installé sur le Pi** exécute donc le job de déploiement. Il ouvre lui-même la
+connexion vers GitHub : aucun port entrant, et l'accès au cluster ne quitte jamais le Pi. Tant que
+`DEPLOY_ENABLED` n'est pas à `true`, le job est ignoré et le pipeline s'arrête, au vert, après Docker Hub.
 
-1. *Settings → Actions → Runners → New self-hosted runner* (Linux), suivre les commandes affichées sur le
-   serveur et ajouter le label **`k3s`** lors du `./config.sh` (`--labels k3s`).
-2. Installer le runner comme service : `sudo ./svc.sh install && sudo ./svc.sh start`.
-3. Donner l'accès au cluster : soit `~/.kube/config` de l'utilisateur du runner (copie de
-   `/root/k3s-jenkins.yaml` produit par `infra/k3s/install-k3s.sh`), soit le secret `KUBECONFIG`.
-4. Créer les Secrets Kubernetes une fois : `scripts/create-k8s-secrets.sh`.
-5. Passer la variable `DEPLOY_ENABLED` à `true`, puis pousser sur `dev`.
+Sur le Pi (K3s installé par `infra/k3s/prepare-rpi.sh`, voir [deployment.md](deployment.md)) :
 
-Le job utilise l'environnement GitHub `k3s` : on peut y exiger une approbation manuelle avant chaque
-déploiement (*Settings → Environments → k3s → Required reviewers*).
+```bash
+# 1. Accès au cluster pour l'utilisateur du runner
+mkdir -p ~/.kube && sudo cp /etc/rancher/k3s/k3s.yaml ~/.kube/config
+sudo chown "$USER": ~/.kube/config && chmod 600 ~/.kube/config
 
-## Variante Jenkins (usine logicielle auto-hébergée)
+# 2. Secrets Kubernetes (une fois)
+scripts/create-k8s-secrets.sh
 
-### Vue d'ensemble
-
-```mermaid
-flowchart LR
-  A[Checkout] --> B[Préparation<br/>venv + npm ci]
-  B --> C[Lint & typage<br/>ruff · tsc]
-  C --> D[Tests<br/>pytest · vitest<br/>+ couverture]
-  D --> E[Analyse<br/>SonarQube]
-  E --> F{Quality Gate}
-  F -- échec --> X[[Pipeline stoppé]]
-  F -- OK --> G[Build Docker<br/>3 images]
-  G --> H[Scan Trivy]
-  H --> I[Publication<br/>Docker Hub]
-  I --> J[Déploiement K8s<br/>scripts/deploy.sh]
-  J --> K[Vérification<br/>pods · Cassandra · smoke test]
-  J -- rollout KO --> R[[Rollback automatique]]
+# 3. Runner : Settings → Actions → Runners → New self-hosted runner → Linux / ARM64,
+#    copier les commandes de téléchargement, puis configurer AVEC le label k3s :
+mkdir -p ~/actions-runner && cd ~/actions-runner
+./config.sh --url https://github.com/<compte>/efrei-real-time-urban-mobility-starter --token <jeton> --labels k3s
+echo "KUBECONFIG=$HOME/.kube/config" >> .env      # un service ne lit pas ~/.bashrc
+sudo ./svc.sh install "$USER" && sudo ./svc.sh start
 ```
 
-### Étapes du [`Jenkinsfile`](../Jenkinsfile)
+Puis `gh variable set DEPLOY_ENABLED --body true -R <compte>/efrei-real-time-urban-mobility-starter`
+et un push sur `dev`.
 
-| Stage | Actions | Échec si |
+| Symptôme | Cause | Correction |
 |---|---|---|
-| **Checkout** | `checkout scm`, calcul du tag `1.0.<BUILD_NUMBER>-<sha8>` | — |
-| **Préparation** | (parallèle) venv Python + `pip install -r requirements-dev.txt` ; `npm ci` | dépendance introuvable |
-| **Lint & typage** | (parallèle) `ruff check`, `ruff format --check` ; `tsc -b` | erreur de style / de type |
-| **Tests** | (parallèle) pytest (JUnit + coverage.xml, seuil 80 %) ; vitest (lcov, sonar-report, junit) — résultats publiés dans Jenkins | test KO ou couverture < 80 % |
-| **Analyse SonarQube** | `sonar-scanner` (version = tag, révision = commit) | erreur d'analyse |
-| **Quality Gate** | `waitForQualityGate abortPipeline: true` (webhook) | **Quality Gate ≠ Passed** |
-| **Build Docker** | 3 images, chacune taguée `<version>-<sha>` et `sha-<sha>`, labels OCI (version, révision) | build KO |
-| **Scan Trivy** | vulnérabilités CRITICAL corrigeables (désactivable : paramètre `SKIP_TRIVY`) | CVE critique |
-| **Publication Docker Hub** | `docker login --password-stdin` puis `docker buildx build --push` **multi-architecture** `linux/amd64,linux/arm64` (QEMU, builder `mobility-multiarch`) ; scan Trivy de la variante arm64 déployée sur le Raspberry Pi (branches `dev` / `main`) | authentification / push / CVE critique arm64 |
-| **Déploiement Kubernetes** | `scripts/deploy.sh <tag> <K8S_OVERLAY>` (paramètre, `rpi` par défaut) : manifests Kustomize, images versionnées, attente des rollouts, **rollback automatique** si échec | rollout KO |
-| **Vérification** | `scripts/verify-deployment.sh` : pods, services, endpoints, PVC, 3 nœuds Cassandra UN, smoke test | une vérification KO |
+| Job « Déploiement » bloqué sur *Waiting for a runner* | runner sans le label `k3s` | ajouter le label (`gh api -X POST repos/<compte>/<dépôt>/actions/runners/<id>/labels -f 'labels[]=k3s'`) **puis redémarrer le service** : le runner ne relit ses labels qu'au démarrage |
+| Job ignoré (*skipped*) | `DEPLOY_ENABLED` absent | créer la variable |
+| `Secret mobility-secrets absent` | secrets non créés | `scripts/create-k8s-secrets.sh` sur le Pi |
 
-Déclencheurs : job **multibranche** (webhook GitHub + scan toutes les 5 min) et `pollSCM` de secours.
-Options : horodatage des logs, timeout 60 min (build arm64 émulé), pas de builds concurrents, conservation des 20 derniers builds.
+Le job utilise l'environnement GitHub `k3s` : on peut y exiger une approbation manuelle avant chaque
+déploiement (*Settings → Environments → k3s → Required reviewers*). Dépôt public : activer *Settings →
+Actions → General → Require approval for all external contributors*, pour qu'une PR de fork ne puisse
+pas exécuter de code sur le Pi.
 
-### Images Docker
+## Images Docker
 
 | Image | Dockerfile | Base | Utilisateur |
 |---|---|---|---|
@@ -133,8 +119,9 @@ multi-architecture (amd64 + arm64) : le Raspberry Pi tire automatiquement la var
 n'est déployée : Kubernetes référence toujours un tag immuable. Chaque image porte les labels
 `org.opencontainers.image.version` et `org.opencontainers.image.revision`.
 
-Liens Docker Hub (à compléter après le premier push) :
-`https://hub.docker.com/r/<compte>/mobility-api` · `.../mobility-etl` · `.../mobility-frontend`.
+Images publiées :
+[dnivaux/mobility-api](https://hub.docker.com/r/dnivaux/mobility-api/tags) · [dnivaux/mobility-etl](https://hub.docker.com/r/dnivaux/mobility-etl/tags) · [dnivaux/mobility-frontend](https://hub.docker.com/r/dnivaux/mobility-frontend/tags)
+(premier déploiement sur le Pi : tag `1.0.4-bb67881d`).
 
 Vérification sur un environnement distinct :
 
@@ -143,37 +130,19 @@ docker run --rm -p 8000:8000 -e POSTGRES_HOST=... <compte>/mobility-api:<tag>
 docker inspect <compte>/mobility-api:<tag> --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}'
 ```
 
-### Credentials Jenkins (aucune valeur dans le dépôt)
+## SonarQube local (optionnel)
 
-| ID | Type | Contenu | Utilisé par |
-|---|---|---|---|
-| `github-credentials` | Username / Password | utilisateur GitHub + PAT lecture seule | Job multibranche |
-| `dockerhub-credentials` | Username / Password | utilisateur Docker Hub + **access token** | Publication |
-| `sonarqube-token` | Secret text | jeton d'analyse SonarQube | Analyse |
-| `kubeconfig-k3s` | Secret file | kubeconfig du cluster K3s | Déploiement, vérification |
-
-Ces credentials sont créés automatiquement par **JCasC** à partir de variables d'environnement
-(`infra/ci/.env`, ignoré par git) et du fichier `infra/ci/secrets/kubeconfig` (ignoré par git).
-Jenkins masque leurs valeurs dans les logs ; le token Docker Hub transite par `--password-stdin`.
-
-### Installer l'usine logicielle sur le serveur
+Pour parcourir une analyse dans l'interface SonarQube (la CI n'en a pas besoin) :
 
 ```bash
 cd infra/ci
-cp .env.example .env && nano .env                 # mots de passe, comptes, tokens
-sudo cp /root/k3s-jenkins.yaml secrets/kubeconfig # produit par infra/k3s/install-k3s.sh
-docker compose up -d --build                      # Jenkins :8081, SonarQube :9000
+cp .env.example .env && nano .env                  # SONAR_DB_PASSWORD
+docker compose up -d                               # http://localhost:9000 (admin/admin → à changer)
+SONAR_ADMIN_PASSWORD=<nouveau-mot-de-passe> ./sonarqube/setup-quality-gate.sh
+cd ../.. && export SONAR_HOST_URL=http://localhost:9000 SONAR_TOKEN=<jeton affiché> && make sonar
 ```
 
-1. Ouvrir SonarQube (http://serveur:9000), se connecter (`admin`/`admin`) et changer le mot de passe.
-2. `SONAR_ADMIN_PASSWORD=... ./sonarqube/setup-quality-gate.sh` → crée projet, Quality Gate, webhook et
-   affiche un jeton : le placer dans `.env` (`SONAR_TOKEN=`), puis `docker compose up -d jenkins`.
-3. Ouvrir Jenkins (http://serveur:8081) : le job multibranche **urban-mobility** est créé par JCasC et
-   scanne le fork. Ajouter le webhook GitHub `http://serveur:8081/github-webhook/` (si le serveur est
-   joignable depuis Internet ; sinon le scan périodique suffit).
-4. Lancer un build sur la branche `dev` → preuve d'exécution complète (captures de la *Stage View*).
-
-### Flux Git conseillé
+## Flux Git conseillé
 
 `feature/*` → PR vers `dev` (pipeline sans publication) → merge `dev` (pipeline complet + déploiement)
 → `main` pour les versions de rendu. La gestion du dépôt (fork, branches, commits, push) reste manuelle.

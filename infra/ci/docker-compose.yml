@@ -1,29 +1,16 @@
 # =============================================================================
-# Usine logicielle sur le serveur PC : Jenkins + SonarQube (+ sa base Postgres).
-#   cp .env.example .env && nano .env        # renseigner les secrets
-#   cp ~/.kube/k3s.yaml ./secrets/kubeconfig  # kubeconfig du cluster (jamais versionné)
-#   docker compose up -d --build
-# Jenkins : http://<serveur>:8081   SonarQube : http://<serveur>:9000
-# Puis : ./sonarqube/setup-quality-gate.sh  (crée le Quality Gate du projet)
+# SonarQube local (optionnel) : consulter le détail d'une analyse dans l'interface.
+# La CI n'en dépend pas : GitHub Actions démarre son propre SonarQube éphémère, de même
+# version, configuré par le même script (sonarqube/setup-quality-gate.sh).
+#   cp .env.example .env && nano .env        # SONAR_DB_PASSWORD
+#   docker compose up -d
+#   SONAR_ADMIN_PASSWORD=... ./sonarqube/setup-quality-gate.sh   # projet + Quality Gate + jeton
+#   cd ../.. && SONAR_HOST_URL=http://localhost:9000 SONAR_TOKEN=<jeton> make sonar
+# SonarQube : http://localhost:9000
 # =============================================================================
-name: mobility-ci
+name: mobility-sonarqube
 
 services:
-  jenkins:
-    build: ./jenkins
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      SONAR_HOST_URL: http://sonarqube:9000
-    # Accès au démon Docker de l'hôte pour construire les images
-    group_add: ["${DOCKER_GID:-999}"]
-    ports: ["8081:8080", "50000:50000"]
-    volumes:
-      - jenkins-home:/var/jenkins_home
-      - /var/run/docker.sock:/var/run/docker.sock
-    secrets: [kubeconfig]
-    depends_on: [sonarqube]
-
   sonarqube:
     image: sonarqube:25.1.0.102122-community
     restart: unless-stopped
@@ -48,12 +35,7 @@ services:
     volumes:
       - sonar-db:/var/lib/postgresql/data
 
-secrets:
-  kubeconfig:
-    file: ./secrets/kubeconfig
-
 volumes:
-  jenkins-home:
   sonar-data:
   sonar-extensions:
   sonar-logs:

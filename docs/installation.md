@@ -109,6 +109,6 @@ En Kubernetes : valeurs non sensibles dans la ConfigMap `mobility-config`, secre
 
 | Fichier | Variables |
 |---|---|
-| `infra/ci/.env` | Jenkins admin, Docker Hub, GitHub, SonarQube (voir [ci-cd.md](ci-cd.md)) |
-| Jenkins | `DOCKERHUB_NAMESPACE` (variable globale JCasC) |
+| GitHub Actions | Secrets `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` ; variables `DOCKERHUB_NAMESPACE`, `DEPLOY_ENABLED`, `K8S_OVERLAY` (voir [ci-cd.md](ci-cd.md)) |
+| `infra/ci/.env` | `SONAR_DB_PASSWORD` du SonarQube local optionnel |
 | Scripts K8s | `NAMESPACE` (défaut `mobility`), `DOCKERHUB_NAMESPACE`, `KUBECONFIG` |

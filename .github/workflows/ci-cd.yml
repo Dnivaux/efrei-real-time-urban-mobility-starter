@@ -42,7 +42,7 @@ env:
   NODE_VERSION: "22"
   # Même version que le SonarQube local de infra/ci (résultats comparables)
   SONARQUBE_IMAGE: sonarqube:25.1.0.102122-community
-  # Même sonar-scanner que l'image Jenkins (infra/ci/jenkins/Dockerfile)
+  # Version de sonar-scanner installée dans le runner
   SONAR_SCANNER_VERSION: 6.2.1.4610
   TRIVY_IMAGE: aquasec/trivy:0.58.0
   # Architectures publiées sur Docker Hub (arm64 : Raspberry Pi 5)
@@ -164,7 +164,7 @@ jobs:
             --data-urlencode "password=${admin_password}"
           echo "SONAR_ADMIN_PASSWORD=${admin_password}" >> "$GITHUB_ENV"
           # Même script que pour le SonarQube local : mêmes conditions de Quality Gate
-          SONAR_ADMIN_PASSWORD="${admin_password}" JENKINS_WEBHOOK_URL="" \
+          SONAR_ADMIN_PASSWORD="${admin_password}" \
             TOKEN_OUTPUT_FILE="${RUNNER_TEMP}/sonar-token" \
             bash infra/ci/sonarqube/setup-quality-gate.sh http://localhost:9000
           echo "::add-mask::$(cat "${RUNNER_TEMP}/sonar-token")"
