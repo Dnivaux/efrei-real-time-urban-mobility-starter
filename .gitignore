@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+reports/
+venv/
+.venv/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/coverage/
+
+# Sonar
+.scannerwork/
+.sonar/
+
+# Environnement et secrets (ne JAMAIS versionner de valeurs réelles)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+kubeconfig*
+!k8s/**/kubeconfig.example
+k8s/**/secret.yaml
+!k8s/**/secret.example.yaml
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Données générées
+*.log
+output/
+snapshots/
+*.bak
+.cache/
+
+# Déploiement : overlays éphémères générés par scripts/deploy.sh
+k8s/overlays/.deploy-*/
+
+# Outils locaux (assistant, éditeur)
+.claude/
