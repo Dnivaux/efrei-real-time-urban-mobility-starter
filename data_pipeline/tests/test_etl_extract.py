@@ -23,6 +23,14 @@ def test_build_session_mounts_retry_adapter():
     assert adapter.max_retries.total == 2
     assert 503 in adapter.max_retries.status_forcelist
     assert "EFREI" in session.headers["User-Agent"]
+    # Aucun adaptateur à retries pour le HTTP en clair
+    assert session.get_adapter("http://example.com") is not adapter
+
+
+def test_get_json_refuses_plain_http(fake_session_factory):
+    session = fake_session_factory({"http://insecure.test/gbfs.json": FakeResponse({"x": 1})})
+    with pytest.raises(SourceError, match="HTTPS"):
+        get_json(session, "http://insecure.test/gbfs.json")
 
 
 def test_get_json_errors(fake_session_factory):

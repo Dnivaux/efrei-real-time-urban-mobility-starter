@@ -2,7 +2,7 @@
 
 Plateforme de supervision **en temps réel** de la flotte de vélos et trottinettes **Dott à Paris** :
 ingestion GBFS + météo, stockage PostgreSQL / Cassandra (RF=3), API FastAPI, dashboard
-cartographique React, chaîne CI/CD Jenkins → SonarQube → Docker Hub → Kubernetes (K3s),
+cartographique React, chaîne CI/CD GitHub Actions → SonarQube → Docker Hub → Kubernetes (K3s),
 supervision Prometheus / Grafana.
 
 > Projet EFREI M2 Data Engineering — module CI/CD. Le dashboard s'inspire de l'ergonomie des
@@ -43,8 +43,8 @@ flowchart LR
 | **Stockage** | PostgreSQL : état courant, référentiels (types, 13 000 places de stationnement, 584 zones réglementées, tarifs), agrégats, météo, journal d'ingestion — Cassandra : historique des snapshots (RF=3, TTL, TWCS) |
 | **API** | FastAPI : véhicules filtrés / GeoJSON / détail / historique, stations / zones / tarifs, KPIs, distributions, tendances, météo, santé (`/api/health`, `/api/health/ready`), OpenAPI sur `/api/docs` |
 | **Dashboard** | Carte MapLibre (icônes vélo colorées selon batterie < 20 % / 20-40 % / ≥ 40 %), calques places de stationnement (icône éclair) / zones de vitesse / zones interdites, fiche véhicule avec tarif, 8 KPIs, 7 graphiques, filtres batterie / autonomie / disponibilité / type / période, vue « Critiques < 20 % », rafraîchissement auto + date de dernière ingestion, thème clair/sombre |
-| **Qualité** | 155 tests Python (couverture 99 %) + 64 tests React (98 % des lignes), Ruff, TypeScript strict, SonarQube + Quality Gate bloquant |
-| **CI/CD** | Jenkinsfile : Checkout → Préparation → Lint → Tests → SonarQube → Quality Gate → Build → Scan Trivy → Docker Hub → Déploiement K8s → Vérification (rollback auto) |
+| **Qualité** | 156 tests Python (couverture 99 %) + 64 tests React (98 % des lignes), Ruff, TypeScript strict, SonarQube + Quality Gate bloquant |
+| **CI/CD** | GitHub Actions : Lint → Tests → SonarQube éphémère → Quality Gate → Build → Scan Trivy → Docker Hub → Déploiement K8s → Vérification (rollback auto). Variante Jenkins équivalente (`Jenkinsfile`) |
 | **Kubernetes** | Kustomize : Deployments + probes + ressources, StatefulSets PostgreSQL et **Cassandra 3 nœuds** (PVC par pod, service headless), Job de schéma RF=3, Ingress Traefik, NetworkPolicies, PDB |
 | **Monitoring** | Prometheus (découverte des pods, cAdvisor, kube-state-metrics, node-exporter, postgres-exporter, 10 alertes) + dashboard Grafana provisionné |
 
@@ -92,11 +92,12 @@ cd frontend && npm run dev   # dashboard sur :5173, proxy /api → localhost:800
 ├── database/             Schémas de référence générés (schema.sql, schema.cql RF=3)
 ├── k8s/                  Manifests Kustomize : base/, monitoring/, overlays/{local,prod}
 ├── monitoring/           Prometheus (compose + k8s, alertes) et Grafana (provisioning, dashboard)
+├── .github/workflows/    Pipeline CI/CD GitHub Actions (ci-cd.yml)
 ├── infra/ci/             Jenkins (JCasC) + SonarQube en docker compose, script Quality Gate
 ├── infra/k3s/            Installation du cluster K3s sur le serveur
 ├── scripts/              deploy, verify, rollback, smoke-test, secrets, scénarios Cassandra
 ├── docs/                 Documentation détaillée (voir ci-dessous)
-├── Jenkinsfile           Pipeline CI/CD
+├── Jenkinsfile           Variante Jenkins du pipeline
 ├── sonar-project.properties
 ├── docker-compose.yml    Stack locale complète
 └── docker-compose.cassandra-cluster.yml   Cluster Cassandra 3 nœuds local
@@ -112,7 +113,7 @@ cd frontend && npm run dev   # dashboard sur :5173, proxy /api → localhost:800
 | [API](docs/api.md) | Endpoints, filtres, santé |
 | [Dashboard](docs/dashboard.md) | KPIs, graphiques, filtres, cas d'usage < 20 % |
 | [Tests & qualité](docs/tests-quality.md) | Stratégie de test, couverture, SonarQube, Quality Gate |
-| [CI/CD Jenkins](docs/ci-cd.md) | Étapes, credentials, installation Jenkins/SonarQube, images Docker Hub |
+| [CI/CD](docs/ci-cd.md) | GitHub Actions (SonarQube éphémère, secrets, runner K3s), variante Jenkins, images Docker Hub |
 | [Déploiement Kubernetes](docs/deployment.md) | K3s, secrets, déploiement, vérification, mise à jour, **rollback** |
 | [Cassandra](docs/cassandra.md) | Keyspace, RF vs CL, topologie, **protocole et résultats ONE/QUORUM/ALL** |
 | [Monitoring](docs/monitoring.md) | Prometheus, Grafana, alertes, métier vs technique |
@@ -128,9 +129,9 @@ cd frontend && npm run dev   # dashboard sur :5173, proxy /api → localhost:800
 | API REST + health check | `backend/app/`, [docs/api.md](docs/api.md) |
 | Dashboard métier interactif | `frontend/`, [docs/dashboard.md](docs/dashboard.md) |
 | Tests ≥ 80 % visibles dans SonarQube | `sonar-project.properties`, [docs/tests-quality.md](docs/tests-quality.md) |
-| Quality Gate bloquant | `infra/ci/sonarqube/setup-quality-gate.sh`, stage *Quality Gate* du `Jenkinsfile` |
-| Pipeline Jenkins complet | `Jenkinsfile`, `infra/ci/`, [docs/ci-cd.md](docs/ci-cd.md) |
-| Images versionnées (version + commit) | stage *Build Docker* (`1.0.<build>-<sha>` et `sha-<sha>`) |
+| Quality Gate bloquant | `infra/ci/sonarqube/setup-quality-gate.sh`, job *SonarQube* de `.github/workflows/ci-cd.yml` |
+| Pipeline CI/CD complet | `.github/workflows/ci-cd.yml` (variante `Jenkinsfile`, `infra/ci/`), [docs/ci-cd.md](docs/ci-cd.md) |
+| Images versionnées (version + commit) | job *Image* (`1.0.<run>-<sha>` et `sha-<sha>`) |
 | Kubernetes sur serveur distant | `k8s/`, `infra/k3s/`, `scripts/deploy.sh`, [docs/deployment.md](docs/deployment.md) |
 | Cassandra StatefulSet 3 nœuds, RF=3 | `k8s/base/cassandra/`, `database/cassandra/schema.cql` |
 | 5 scénarios ONE/QUORUM/ALL | `scripts/cassandra/run-consistency-scenarios.sh`, `docs/cassandra-results/` |

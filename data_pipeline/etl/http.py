@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -27,9 +28,9 @@ def build_session(max_retries: int = 3, backoff: float = 1.0) -> requests.Sessio
         respect_retry_after_header=True,
     )
     session = requests.Session()
-    adapter = HTTPAdapter(max_retries=retry)
-    session.mount("https://", adapter)
-    session.mount("http://", adapter)
+    # Toutes les sources (Dott GBFS, Open-Meteo) sont servies en HTTPS : seul ce schéma
+    # bénéficie des retries ; get_json refuse de toute façon les URL non chiffrées.
+    session.mount("https://", HTTPAdapter(max_retries=retry))
     session.headers.update({"User-Agent": USER_AGENT, "Accept": "application/json"})
     return session
 
@@ -41,6 +42,10 @@ def get_json(
     params: dict[str, Any] | None = None,
     timeout: float = 20,
 ) -> dict[str, Any]:
+    if urlsplit(url).scheme != "https":
+        # Les URL des flux GBFS viennent de la réponse de découverte : on n'accepte pas
+        # qu'une source (ou une configuration) nous fasse basculer en clair.
+        raise SourceError(f"URL refusée (HTTPS obligatoire) : {url}")
     try:
         response = session.get(url, params=params, timeout=timeout)
         response.raise_for_status()

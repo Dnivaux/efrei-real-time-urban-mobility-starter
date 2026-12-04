@@ -1,0 +1,4 @@
+# Labels du runner auto-hébergé installé sur le serveur K3s (job « deploy »)
+self-hosted-runner:
+  labels:
+    - k3s

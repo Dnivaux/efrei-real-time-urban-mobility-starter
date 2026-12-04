@@ -78,7 +78,7 @@ kubectl -n mobility get secret grafana-admin -o jsonpath='{.data.admin-password}
 
 ## 3. Déployer
 
-Automatiquement par Jenkins (stage *Déploiement Kubernetes*), ou à la main :
+Automatiquement par GitHub Actions (job *Déploiement K3s*, runner auto-hébergé, voir [ci-cd.md](ci-cd.md#runner-auto-hébergé-pour-le-déploiement)) ou Jenkins (stage *Déploiement Kubernetes*), ou à la main :
 
 ```bash
 export DOCKERHUB_NAMESPACE=<compte-docker-hub>
@@ -176,7 +176,7 @@ $ scripts/rollback.sh --to-tag v2
 > `--to-tag`. Les schémas de données sont rétro-compatibles (ajouts uniquement, `IF NOT EXISTS`) :
 > PostgreSQL et Cassandra ne sont pas concernés par le retour arrière applicatif.
 
-Équivalent depuis Jenkins : relancer le job sur un build antérieur (*Rebuild*) ou exécuter
+Équivalent depuis la CI : relancer un run GitHub Actions antérieur (*Re-run all jobs*, qui redéploie son tag) ou un build Jenkins (*Rebuild*), ou exécuter
 `scripts/rollback.sh --to-tag <tag>` avec le kubeconfig.
 
 ## Désinstallation

@@ -4,7 +4,7 @@
 
 | Niveau | Outil | Périmètre | Volume |
 |---|---|---|---|
-| Unitaires ETL | pytest | extraction (HTTP simulé), nettoyage Pandas (chaque règle), agrégats, chargements PostgreSQL (SQLite) et Cassandra (session factice), statuts du pipeline, résilience, référentiels (stations, zones, tarifs) | 55 tests |
+| Unitaires ETL | pytest | extraction (HTTP simulé), nettoyage Pandas (chaque règle), agrégats, chargements PostgreSQL (SQLite) et Cassandra (session factice), statuts du pipeline, résilience, référentiels (stations, zones, tarifs), HTTPS obligatoire | 56 tests |
 | API | pytest + `TestClient` | chaque endpoint, chaque filtre, validation, 404/422/503, mode dégradé Cassandra, reconnexion, métriques, stations / zones / tarifs | 74 tests |
 | Transverses | pytest | règles métier, schémas de référence synchronisés avec le code, accès aux bases | 26 tests |
 | Front | Vitest + Testing Library | client API, formatage, hooks, composants, carte (MapLibre simulé), calques stationnement / zones, fiches place, zone et tarif, parcours applicatif (filtre < 20 %, fiche véhicule) | 64 tests |
@@ -68,9 +68,19 @@ appliqué au projet :
 | Duplication du nouveau code | ≤ 3 % |
 | Nouvelles issues | 0 |
 
-Le stage Jenkins **Quality Gate** appelle `waitForQualityGate abortPipeline: true` : si le Quality Gate
-échoue, le pipeline s'arrête **avant** la construction et la publication des images. Le webhook
-SonarQube → Jenkins (`/sonarqube-webhook/`) est créé par le même script.
+Dans GitHub Actions, le job **SonarQube** lance le scanner avec `sonar.qualitygate.wait=true` sur un
+SonarQube éphémère configuré par ce script : si le Quality Gate échoue, le pipeline s'arrête **avant**
+la construction et la publication des images (voir [ci-cd.md](ci-cd.md#sonarqube-éphémère-sans-sonarcloud)).
+Dans la variante Jenkins, le stage **Quality Gate** appelle `waitForQualityGate abortPipeline: true` ;
+le webhook SonarQube → Jenkins (`/sonarqube-webhook/`) est créé par le même script.
+
+### Security Hotspots
+
+La condition « 100 % des hotspots revus » est traitée en **supprimant** la cause plutôt qu'en marquant
+les hotspots « revus » à la main (un SonarQube éphémère n'en garderait pas la trace). Le seul hotspot
+relevé, `python:S5332` (protocole HTTP en clair dans `data_pipeline/etl/http.py`), a été corrigé : la
+session ne monte d'adaptateur à retries que pour `https://` et `get_json` refuse toute URL non HTTPS,
+y compris une URL de flux renvoyée par la découverte GBFS. Résultat : 0 hotspot, Quality Gate *Passed*.
 
 ### Analyse locale
 

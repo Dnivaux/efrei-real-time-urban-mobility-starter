@@ -92,7 +92,8 @@ Modélisation **orientée requêtes** :
 | **nginx** devant le front | Statique + reverse-proxy `/api` : même origine, aucun CORS en production |
 | **Kustomize** | Manifests déclaratifs natifs `kubectl`, overlays local/prod sans moteur de templates |
 | **K3s** | Kubernetes certifié léger pour un serveur personnel ; Traefik et stockage local inclus |
-| **Jenkins (JCasC)** | Exigé par le sujet ; configuration versionnée et reproductible |
+| **GitHub Actions** | Pipeline principal (accord de l'enseignant) : runners hébergés, SonarQube éphémère, aucun serveur CI à maintenir ; runner auto-hébergé pour atteindre le cluster K3s |
+| **Jenkins (JCasC)** | Variante auto-hébergée fournie (`Jenkinsfile`, `infra/ci/`) : mêmes étapes, même Quality Gate, configuration versionnée |
 
 ## Tolérance aux pannes
 

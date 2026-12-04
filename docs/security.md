@@ -6,12 +6,15 @@
 |---|---|---|
 | Mots de passe locaux | `.env` (ignoré par git), modèle `.env.example` avec `change-me` | dépôt, images |
 | PostgreSQL / Grafana (K8s) | Secrets `mobility-secrets`, `grafana-admin` créés sur le cluster par `scripts/create-k8s-secrets.sh` (valeurs aléatoires) | dépôt (seul `k8s/secret.example.yaml` est versionné) |
-| Docker Hub, GitHub, SonarQube, kubeconfig | Credentials Jenkins (JCasC lit `infra/ci/.env` et `infra/ci/secrets/kubeconfig`, tous deux ignorés par git) | Jenkinsfile, logs |
+| Docker Hub, kubeconfig (GitHub Actions) | Secrets GitHub `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`, `KUBECONFIG` | workflow, logs |
+| SonarQube (GitHub Actions) | Mot de passe admin et jeton générés à chaque run, masqués, détruits avec le runner | dépôt, logs |
+| Docker Hub, GitHub, SonarQube, kubeconfig (variante Jenkins) | Credentials Jenkins (JCasC lit `infra/ci/.env` et `infra/ci/secrets/kubeconfig`, tous deux ignorés par git) | Jenkinsfile, logs |
 
 - `.gitignore` exclut `.env*` (sauf modèles), `kubeconfig*`, `*.pem`, `*.key`, `k8s/**/secret.yaml`.
 - `.dockerignore` exclut `.env*`, `kubeconfig*`, clés, `secrets/`, `.git`, caches, rapports et outillage (`k8s/`, `infra/`, `docs/`) : aucun secret ne peut entrer dans une image.
 - Les images ne contiennent aucune valeur sensible : configuration injectée à l'exécution (variables d'environnement).
-- Jenkins masque les credentials dans les logs ; `docker login --password-stdin` ; `docker logout` systématique.
+- GitHub Actions et Jenkins masquent les secrets dans les logs ; `docker login --password-stdin` ; `docker logout` systématique ; `GITHUB_TOKEN` limité à `contents: read`.
+- L'ETL n'accepte que des sources HTTPS (`get_json` refuse toute URL en clair, y compris une URL de flux renvoyée par la découverte GBFS).
 - Docker Hub : **access token** à portée limitée plutôt que le mot de passe du compte.
 - Vérification avant chaque push : `git status` ne doit lister aucun `.env` ni `kubeconfig`.
 
