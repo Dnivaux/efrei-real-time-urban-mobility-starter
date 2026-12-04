@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1.7
+# Image du dashboard React — build Node puis service statique par nginx non-root.
+FROM node:22-alpine AS build
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+ARG APP_VERSION=dev
+ENV VITE_APP_VERSION=${APP_VERSION}
+RUN npm run build
+
+FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+ARG APP_VERSION=dev
+ARG GIT_COMMIT=unknown
+LABEL org.opencontainers.image.title="mobility-frontend" \
+      org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${GIT_COMMIT}"
+# Adresse de l'API (service Kubernetes / docker compose), substituée au démarrage par envsubst.
+ENV API_UPSTREAM=http://api:8000 \
+    NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+COPY frontend/nginx/default.conf.template /etc/nginx/templates/default.conf.template
+COPY frontend/nginx/security-headers.conf /etc/nginx/snippets/security-headers.conf
+COPY --from=build /app/dist /usr/share/nginx/html
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://127.0.0.1:8080/healthz || exit 1
